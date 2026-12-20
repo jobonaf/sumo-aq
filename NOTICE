@@ -1,0 +1,14 @@
+Emissioni da traffico per arco con SUMO (Friuli Venezia Giulia)
+Copyright 2026 <titolare dei diritti: da completare>
+
+Questo prodotto e' distribuito con licenza Apache 2.0 (vedi LICENSE).
+
+Componenti e dati di terze parti (non inclusi in questo repository):
+
+- Eclipse SUMO (https://sumo.dlr.de): usato come programma esterno (sumo, netconvert, duarouter, cutRoutes.py), non distribuito ne'
+  modificato qui. Licenza EPL-2.0, con possibilita' di GPL-2.0-o-successiva come licenza secondaria. I modelli di emissione HBEFA4
+  sono quelli forniti da SUMO.
+- OpenStreetMap: i dati stradali, gli edifici e gli usi del suolo scaricati dai file di configurazione provengono da OpenStreetMap,
+  (c) OpenStreetMap contributors, licenza Open Database License (ODbL) 1.0: https://www.openstreetmap.org/copyright
+  Il repository non contiene dati OpenStreetMap; i risultati prodotti con tali dati hanno gli obblighi descritti nel README.
+- Quote di composizione del parco veicolare: stime provvisorie basate su statistiche pubbliche ACI (Automobile Club d'Italia).

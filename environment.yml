@@ -1,0 +1,13 @@
+name: sumo-aq
+channels: [conda-forge]
+dependencies:
+  - python>=3.11
+  - osmium-tool          # estrazione OSM da PBF (Linux, macOS, Windows)
+  - geopandas
+  - matplotlib
+  - numpy
+  - pip
+  - pip:
+      - eclipse-sumo     # SUMO, netconvert, duarouter, randomTrips
+      - traci
+      - sumolib

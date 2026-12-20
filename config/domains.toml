@@ -1,0 +1,14 @@
+# Domini per la catena SUMO. bbox = [ovest, sud, est, nord] in gradi (ordine di osmium).
+[source]
+# estratto regionale Geofabrik (contiene il FVG); scaricato una volta sola e tenuto in cache
+url = "https://download.geofabrik.de/europe/italy/nord-est-latest.osm.pbf"
+cache_dir = "data/cache"
+out_dir = "data/osm"
+
+[outer]            # dominio ampio: solo rete principale (+ usi del suolo per la domanda aggregata)
+bbox = [13.110, 45.991, 13.345, 46.153]
+highway = "motorway,motorway_link,trunk,trunk_link,primary,primary_link,secondary,secondary_link,tertiary,tertiary_link"
+landuse = "residential,commercial,retail,industrial"
+
+[inner]            # dominio annidato: tutte le strade + edifici e servizi per la domanda locale
+bbox = [13.209, 46.063, 13.245, 46.081]

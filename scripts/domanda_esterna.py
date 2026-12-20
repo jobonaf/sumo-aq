@@ -1,0 +1,100 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
+"""Domanda del dominio AMPIO (solo arterie): viaggi fra zone (usi del suolo) con modello gravitazionale, per 24 h e categoria.
+Il dominio annidato entra come insieme di zone (gli edifici interni, agganciati alle arterie piu' vicine); i viaggi fra zone interne
+non sono generati qui (li produce il dominio annidato). Poi: duarouter sulla rete ampia e cutRoutes sul dominio annidato.
+Uso: python scripts/domanda_esterna.py --landuse outer_landuse.osm --inner-objects inner_objects.osm --net outer.net.xml \\
+        --inner-bbox W,S,E,N --out trips.xml [--seed 42] [--scale 1.0]"""
+import argparse, sys
+from pathlib import Path
+import numpy as np, sumolib
+sys.path.insert(0, str(Path(__file__).parent))
+from runlog import RunLog
+from osm_features import projector, load_ways, building_features, landuse_features
+
+PROFILE = {   # stessi profili orari di domanda_oraria.py (ipotesi)
+ "pc":  [0.7,.4,.3,.3,.5,1.2,3.5,7.5,8.5,6,5,5.2,6,6.2,5,5,6,8,8,5.5,3.5,2.5,1.7,1.2],
+ "lcv": [.3,.3,.3,.3,.3,1,4,8,9,9,8,8,6,6,7,8,8,6,3,1.5,.8,.5,.4,.3],
+ "hgv": [.8,.5,.5,.6,1.2,3,6,8.5,9,9,8.5,8,6,6.5,8,8,6.5,4,2.5,1.5,1.2,1,.9,.8]}
+CAT = {"pc": dict(n=60000, ext=0.15, beta=4000), "lcv": dict(n=4500, ext=0.25, beta=6000), "hgv": dict(n=2500, ext=0.50, beta=9000)}
+def p_home_work(h): return 0.85 if 5 <= h < 10 else 0.5 if 10 <= h < 15 else 0.15 if 15 <= h < 20 else 0.5
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--landuse", required=True); ap.add_argument("--inner-objects", required=True); ap.add_argument("--net", required=True)
+    ap.add_argument("--inner-bbox", required=True, help="W,S,E,N in gradi"); ap.add_argument("--out", required=True)
+    ap.add_argument("--seed", type=int, default=42); ap.add_argument("--scale", type=float, default=1.0)
+    a = ap.parse_args()
+    with RunLog("domanda_esterna", params=vars(a), inputs=[a.landuse, a.inner_objects, a.net]) as log:
+        rng = np.random.default_rng(a.seed)
+        net = sumolib.net.readNet(a.net); proj = projector(net)
+        W_, S_, E_, N_ = map(float, a.inner_bbox.split(","))
+        (ix0, iy0), (ix1, iy1) = proj(W_, S_), proj(E_, N_)
+        # --- zone: usi del suolo esterni + edifici del dominio annidato
+        zp, ZP, ZA, ZH = landuse_features(load_ways(a.landuse), proj)
+        bp, BP, BA, BH = building_features(load_ways(a.inner_objects), proj)
+        pts = np.vstack([zp, bp]); P = np.concatenate([ZP, BP]); A = np.concatenate([ZA, BA]); H = np.concatenate([ZH, BH])
+        inner = np.r_[np.zeros(len(zp), bool), np.ones(len(bp), bool)]
+        log.info("zone esterne %d, edifici interni %d; P tot %.0f k m2, A tot %.0f k m2", len(zp), len(bp), P.sum() / 1e3, A.sum() / 1e3)
+        # --- aggancio alle arterie (rete ampia): solo archi nella componente fortemente connessa
+        def reach(starts, nxt):
+            seen, st = set(starts), list(starts)
+            while st:
+                for m in nxt(st.pop()):
+                    if m not in seen: seen.add(m); st.append(m)
+            return seen
+        pas = [e for e in net.getEdges() if e.getFunction() == "" and e.allows("passenger")]
+        out_ = lambda e: [m for m in e.getOutgoing() if m.allows("passenger") and m.getFunction() == ""]
+        inc_ = lambda e: [m for m in e.getIncoming() if m.allows("passenger") and m.getFunction() == ""]
+        best = set()
+        for e in pas:
+            if e in best: continue
+            c = reach([e], out_) & reach([e], inc_)
+            if len(c) > len(best): best = c
+        fwd, bwd = reach(best, out_), reach(best, inc_)
+        ids = [e.getID() for e in pas if e in best]; ix = {i: k for k, i in enumerate(ids)}
+        xy = np.array([np.mean(net.getEdge(i).getShape(), axis=0) for i in ids])
+        # peso per zona sull'arco piu' vicino (preferendo strade <= 70 km/h per non partire dalle arterie piu' veloci)
+        tree_idx = np.arange(len(ids))
+        zone_edge = np.array([int(np.argmin(np.hypot(*(xy - p).T))) for p in pts])
+        Pe, Ae, He = (np.bincount(zone_edge, weights=w, minlength=len(ids)) for w in (P, A, H))
+        eps = lambda v: v + 1e-3 * max(v.mean(), 1e-9); Pe, Ae, He = eps(Pe), eps(Ae), eps(He)
+        in_inner_edge = (xy[:, 0] >= ix0) & (xy[:, 0] <= ix1) & (xy[:, 1] >= iy0) & (xy[:, 1] <= iy1)
+        log.info("archi arteria %d (componente connessa), di cui dentro il dominio annidato %d", len(ids), int(in_inner_edge.sum()))
+        D = np.hypot(xy[:, None, 0] - xy[None, :, 0], xy[:, None, 1] - xy[None, :, 1])
+        def kernel(w, beta):
+            M = w[None, :] * np.exp(-D / beta); np.fill_diagonal(M, 0)
+            M[np.ix_(in_inner_edge, in_inner_edge)] = 0               # i viaggi interni al dominio annidato non si generano qui
+            s = M.sum(1, keepdims=True); s[s == 0] = 1; return M / s
+        K = {("A", b): kernel(Ae, b) for b in (4000,)} | {("P", 4000): kernel(Pe, 4000), ("A", 6000): kernel(Ae, 6000), ("H", 9000): kernel(He, 9000)}
+        (xmin, ymin), (xmax, ymax) = net.getBBoxXY()
+        near = lambda pos, m=120: min(pos[0] - xmin, xmax - pos[0], pos[1] - ymin, ymax - pos[1]) < m
+        ent = [e for e in pas if e in bwd and near(e.getFromNode().getCoord())]; ext = [e for e in pas if e in fwd and near(e.getToNode().getCoord())]
+        we = np.array([e.getLaneNumber() * e.getSpeed() for e in ent]); wx = np.array([e.getLaneNumber() * e.getSpeed() for e in ext])
+        log.info("ingressi %d, uscite %d sul bordo del dominio ampio", len(ent), len(ext))
+        choice = lambda w: rng.choice(len(w), p=w / w.sum())
+        trips = []
+        for cat, c in CAT.items():
+            hourly = rng.multinomial(int(c["n"] * a.scale), np.array(PROFILE[cat]) / sum(PROFILE[cat]))
+            for h, nh in enumerate(hourly):
+                for _ in range(nh):
+                    t = h * 3600 + rng.uniform(0, 3600); ext_trip = rng.random() < c["ext"]
+                    if cat == "pc":
+                        hw = rng.random() < p_home_work(h); o_w, d_w, kk = (Pe, Ae, ("A", 4000)) if hw else (Ae, Pe, ("P", 4000))
+                    elif cat == "lcv": o_w, d_w, kk = Ae, Ae, ("A", 6000)
+                    else: o_w, d_w, kk = He, He, ("H", 9000)
+                    if not ext_trip:
+                        o = choice(o_w); d = rng.choice(len(ids), p=K[kk][o]) if K[kk][o].sum() > 0 else choice(d_w); trips.append((t, cat, ids[o], ids[d]))
+                    elif rng.random() < .5: trips.append((t, cat, ent[choice(we)].getID(), ids[choice(d_w)]))
+                    else: trips.append((t, cat, ids[choice(o_w)], ext[choice(wx)].getID()))
+        trips.sort(); Path(a.out).parent.mkdir(parents=True, exist_ok=True)
+        with open(a.out, "w") as f:
+            f.write("<routes>\n")
+            for k, (t, cat, o, d) in enumerate(trips): f.write(f'  <trip id="ext_{cat}_{k}" type="{cat}" depart="{t:.2f}" from="{o}" to="{d}"/>\n')
+            f.write("</routes>\n")
+        log.info("viaggi: %s", {c: sum(1 for t in trips if t[1] == c) for c in CAT}); log.output(a.out)
+
+
+if __name__ == "__main__":
+    main()
