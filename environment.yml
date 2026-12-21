@@ -1,5 +1,7 @@
 name: sumo-aq
-channels: [conda-forge]
+channels: 
+  - conda-forge
+  - nodefaults
 dependencies:
   - python>=3.11
   - osmium-tool          # estrazione OSM da PBF (Linux, macOS, Windows)
