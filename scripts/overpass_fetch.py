@@ -14,9 +14,13 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 from runlog import RunLog
 
-ENDPOINTS = ["https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter",
-             "https://overpass.osm.jp/api/interpreter", "https://api.openstreetmap.fr/oapi/interpreter",
-             "https://overpass.osm.ch/api/interpreter"]
+ENDPOINTS = [
+    "https://overpass-api.de/api/interpreter",
+    "https://lz4.overpass-api.de/api/interpreter",
+    "https://z.overpass-api.de/api/interpreter",
+    "https://overpass.kumi.systems/api/interpreter",
+    "https://api.openstreetmap.fr/oapi/interpreter",
+]
 
 
 def bbox_wsen(query):
@@ -31,14 +35,28 @@ def fetch(url, query, timeout):
 
 
 def check(body):
-    """None se la risposta e' valida, altrimenti il motivo dello scarto."""
-    head = body[:3000].decode("utf-8", "replace").lower()
-    if "<html" in head or "<!doctype html" in head: return "risposta HTML (pagina di errore)"
-    if "<osm" not in head: return "non e' XML OSM"
-    tail = body[-3000:].decode("utf-8", "replace")
-    m = re.search(r"<remark>(.*?)</remark>", tail, re.S)
-    if m and re.search(r"error|timed out|out of memory|exceeded", m.group(1), re.I): return "remark: " + " ".join(m.group(1).split())[:160]
-    if "</osm>" not in tail: return "file troncato (manca </osm>)"
+    """None se XML OSM completo con nodi e vie; altrimenti motivo dello scarto."""
+    import xml.etree.ElementTree as ET
+
+    try:
+        root = ET.fromstring(body)
+    except ET.ParseError as e:
+        return f"XML non valido: {e}"
+
+    if root.tag != "osm":
+        return "radice XML diversa da osm"
+
+    remarks = root.findall("remark")
+    for remark in remarks:
+        if remark.text:
+            return "remark Overpass: " + " ".join(remark.text.split())[:160]
+
+    nodes = len(root.findall("node"))
+    ways = len(root.findall("way"))
+
+    if nodes == 0 or ways == 0:
+        return f"estrazione vuota: {nodes} nodi, {ways} vie"
+
     return None
 
 
