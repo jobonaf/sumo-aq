@@ -25,7 +25,15 @@ if grep -q 'osm_base="SYNTHETIC"' "$OSM/roads.osm"; then ATTR=""; else
 fi
 NC="--keep-edges.by-vclass passenger --remove-edges.isolated --geometry.remove --roundabouts.guess --junctions.join --tls.guess-signals --tls.discard-simple --no-turnarounds.tls --output.street-names --output.original-names --osm.elevation false --no-warnings"
 step 02_rete_completa netconvert --osm-files "$OSM/roads.osm" -o "$W/nets/full.net.xml" $NC
-step 03_rete_ampia    netconvert -s "$W/nets/full.net.xml" --keep-edges.by-type highway.motorway,highway.trunk,highway.primary,highway.secondary,highway.tertiary -o "$W/nets/outer.net.xml" --no-warnings
+# Rete ampia: arterie principali e relativi raccordi/svincoli (*_link).
+# I raccordi sono necessari per preservare la connettivita' tra le arterie.
+OUTER_TYPES="highway.motorway,highway.motorway_link,highway.trunk,highway.trunk_link,highway.primary,highway.primary_link,highway.secondary,highway.secondary_link,highway.tertiary,highway.tertiary_link"
+
+step 03_rete_ampia netconvert \
+  -s "$W/nets/full.net.xml" \
+  --keep-edges.by-type "$OUTER_TYPES" \
+  -o "$W/nets/outer.net.xml" \
+  --no-warnings
 step 04_rete_annidata netconvert -s "$W/nets/full.net.xml" --keep-edges.in-geo-boundary "$BB" -o "$W/nets/inner.net.xml" --no-warnings
 step 05_flotta python3 "$S/fleet_multi.py" "$W/run"
 cp "$W"/run/{routing_types,outputs,fleet}.add.xml "$W/run/nested/"; cp "$W"/run/{routing_types,outputs,fleet}.add.xml "$W/run/isolated/"
