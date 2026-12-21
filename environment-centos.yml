@@ -1,0 +1,17 @@
+name: sumo-aq
+
+channels:
+  - conda-forge
+  - nodefaults
+
+dependencies:
+  - python=3.12
+  - osmium-tool
+  - geopandas
+  - matplotlib
+  - numpy
+  - pip
+  - pip:
+      - eclipse-sumo==1.28.0
+      - traci==1.28.0
+      - sumolib==1.28.0
