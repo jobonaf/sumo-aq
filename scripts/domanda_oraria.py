@@ -68,7 +68,7 @@ def main():
                 lost += 1; diagnostics.append((False, None, None))
         if a.out.endswith("trips_local.xml"):
             dest = Path(a.out).parents[2] / "diagnostica/dettaglio_territorio.csv"
-            write_diagnostic(dest, pts, P, A, H, classes, diagnostics); log.output(dest)
+            write_diagnostic(dest, pts, P, A, H, classes, diagnostics, ["edifici_interni"]*len(pts)); log.output(dest)
         if lost: log.warn("%d edifici senza strada carrabile entro 100 m (ignorati)", lost)
         eps = lambda v: v + 1e-3 * max(v.mean(), 1e-9); Pe, Ae, He = eps(Pe), eps(Ae), eps(He)
         xy = np.array([np.mean(net.getEdge(i).getShape(), axis=0) for i in ids])

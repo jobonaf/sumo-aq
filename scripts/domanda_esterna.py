@@ -74,7 +74,7 @@ def main():
             dists = [tree.geometries[int(i)].distance(Point(p)) for i in cand]
             diagnostics.append((True, min(dists), ids[int(ks[0])]))
         dest = Path(a.out).parent.parent / "diagnostica/ampia_territorio.csv"
-        write_diagnostic(dest, pts, P, A, H, zc + bc, diagnostics); log.output(dest)
+        write_diagnostic(dest, pts, P, A, H, zc + bc, diagnostics, ["landuse_esterno"]*len(zp) + ["edifici_interni"]*len(bp)); log.output(dest)
         log.info("archi su cui si agganciano le zone: %d di %d", int((Pe + Ae + He > 0).sum()), len(ids))
         eps = lambda v: v + 1e-3 * max(v.mean(), 1e-9); Pe, Ae, He = eps(Pe), eps(Ae), eps(He)
         in_inner_edge = (xy[:, 0] >= ix0) & (xy[:, 0] <= ix1) & (xy[:, 1] >= iy0) & (xy[:, 1] <= iy1)
