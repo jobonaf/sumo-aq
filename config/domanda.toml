@@ -1,0 +1,37 @@
+# Quantita' e distribuzione dei viaggi. viaggi: al giorno; quota_bordo: con un estremo sul bordo della zona;
+# distanza_m: distanza tipica del modello gravitazionale. Valori ipotizzati, da tarare.
+[ampia.pc]
+viaggi = 60000
+quota_bordo = 0.15
+distanza_m = 4000
+[ampia.lcv]
+viaggi = 4500
+quota_bordo = 0.25
+distanza_m = 6000
+[ampia.hgv]
+viaggi = 2500
+quota_bordo = 0.50
+distanza_m = 9000
+
+[dettaglio.pc]
+viaggi = 16000
+quota_bordo = 0.20
+distanza_m = 1200
+[dettaglio.lcv]
+viaggi = 1200
+quota_bordo = 0.30
+distanza_m = 2000
+[dettaglio.hgv]
+viaggi = 560
+quota_bordo = 0.60
+distanza_m = 3000
+
+# come le zone e gli edifici si agganciano alle strade
+[aggancio.ampia]
+raggio_usi_suolo_m = 800
+raggio_edifici_m = 150
+fascia_bordo_m = 120          # nodi entro questa distanza dal bordo = ingressi/uscite
+[aggancio.dettaglio]
+raggio_edifici_m = 100
+velocita_preferita_max_ms = 14.0
+fascia_bordo_m = 80

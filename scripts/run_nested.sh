@@ -6,15 +6,25 @@
 #   <dominio_annidato>  riquadro "ovest,sud,est,nord" in gradi, oppure un file .toml con la sezione [inner] (es. config/domains.toml)
 # Variabili d'ambiente: SKIP_ISOLATED=1 salta la corsa di controllo del dominio annidato isolato.
 #   SCALE_OUTER, SCALE_INNER (default 1): moltiplicano i viaggi delle due zone;  SCENARIO: tipo di giorno (config/scenari.toml)
-#   REROUTING_PROB (0.8), REROUTING_PERIOD (300 s): quota di veicoli che ricalcola il percorso in base alle code (solo dominio annidato)
+#   REROUTING_PROB, REROUTING_PERIOD: sostituiscono i valori di config/simulazione.toml (solo dominio annidato)
+#   SUMO_AQ_CONFIG: cartella di configurazione (default config/); viene copiata in <cartella_di_lavoro>/config_usata
 # Da lanciare dalla radice del repo. Ogni passo scrive un log in <cartella_di_lavoro>/logs/; gli script Python scrivono anche in logs/.
 set -euo pipefail
-[ $# -ge 3 ] || { sed -n '3,13p' "$0"; exit 2; }
+[ $# -ge 3 ] || { sed -n '3,14p' "$0"; exit 2; }
 SCEN=(); [ -n "${SCENARIO:-}" ] && SCEN=(--scenario "$SCENARIO")
-W=$1; OSM=$2; BUF=${4:-300}; S="$(cd "$(dirname "$0")" && pwd)"
+W=$1; OSM=$2; S="$(cd "$(dirname "$0")" && pwd)"
 if [[ "$3" == *.toml ]]; then BB=$(python3 -c "import tomllib;print(','.join(map(str,tomllib.load(open('$3','rb'))['inner']['bbox'])))"); else BB=$3; fi
 for f in roads.osm inner_objects.osm outer_landuse.osm; do [ -f "$OSM/$f" ] || { echo "manca $OSM/$f"; exit 1; }; done
 mkdir -p "$W/logs" "$W/nets" "$W/run/nested" "$W/run/isolated" "$W/out"
+# copia della configurazione usata da questa corsa (tracciabilita'): tutti i passi leggono da qui
+CONF_SRC="$(cd "${SUMO_AQ_CONFIG:-$S/../config}" && pwd)"; CONF_DST="$(cd "$W" && pwd)/config_usata"
+if [ "$CONF_SRC" != "$CONF_DST" ]; then rm -rf "$CONF_DST"; cp -r "$CONF_SRC" "$CONF_DST"; fi
+export SUMO_AQ_CONFIG="$CONF_DST"
+(cd "$CONF_DST" && sha256sum * ) > "$W/logs/config.sha256"
+cfg() { python3 "$S/conf.py" "$@"; }
+BUF=${4:-$(cfg simulazione analisi.fascia_bordo_m)}
+END=$(cfg simulazione simulazione.fine_s)
+RR_Q=${REROUTING_PROB:-$(cfg simulazione simulazione.rerouting_quota)}; RR_P=${REROUTING_PERIOD:-$(cfg simulazione simulazione.rerouting_periodo_s)}
 export SUMO_HOME=${SUMO_HOME:-$(python3 -c "import sumo; print(sumo.SUMO_HOME)")}; export PATH="$PATH:$SUMO_HOME/bin"
 step() { # step <nome> <comando...>: esegue e registra comando, data, versione e output
   local n=$1; shift; local f="$W/logs/$(date -u +%Y%m%dT%H%M%SZ)_$n.log"
@@ -26,11 +36,11 @@ if grep -q 'osm_base="SYNTHETIC"' "$OSM/roads.osm"; then ATTR=""; else
   ATTR="Dati stradali: (c) OpenStreetMap contributors, ODbL - openstreetmap.org/copyright"
   printf '%s\n' "Le geometrie, i nomi e gli ID delle strade di questi risultati derivano da OpenStreetMap." "(c) OpenStreetMap contributors. Dati disponibili con licenza Open Database License (ODbL) 1.0: https://www.openstreetmap.org/copyright" "Le immagini sono 'Produced Works' ai sensi dell'ODbL (attribuzione obbligatoria); i file di dati con geometrie/ID OSM, se pubblicati, vanno resi disponibili con ODbL." > "$W/out/DATI_LICENZA.txt"
 fi
-NC="--keep-edges.by-vclass passenger --remove-edges.isolated --geometry.remove --roundabouts.guess --junctions.join --tls.guess-signals --tls.discard-simple --no-turnarounds.tls --output.street-names --output.original-names --osm.elevation false --no-warnings"
+NC=$(cfg simulazione rete.netconvert)
 step 02_rete_completa netconvert --osm-files "$OSM/roads.osm" -o "$W/nets/full.net.xml" $NC
 # Rete ampia: arterie principali e relativi raccordi/svincoli (*_link).
 # I raccordi sono necessari per preservare la connettivita' tra le arterie.
-OUTER_TYPES="highway.motorway,highway.motorway_link,highway.trunk,highway.trunk_link,highway.primary,highway.primary_link,highway.secondary,highway.secondary_link,highway.tertiary,highway.tertiary_link"
+OUTER_TYPES=$(cfg simulazione rete.tipi_rete_ampia); OUTER_TYPES=${OUTER_TYPES// /,}
 
 step 03_rete_ampia netconvert \
   -s "$W/nets/full.net.xml" \
@@ -60,9 +70,9 @@ for d in "${DIRS[@]}"; do
   R=$([ "$d" = nested ] && echo "routes_local.rou.xml,routes_cut.rou.xml" || echo "routes.rou.xml")
   cat > "$W/run/$d/run.sumocfg" <<CFG
 <configuration><input><net-file value="../../nets/inner.net.xml"/><route-files value="$R"/><additional-files value="outputs.add.xml"/></input>
-<time><begin value="0"/><end value="97200"/></time><processing><ignore-route-errors value="true"/></processing></configuration>
+<time><begin value="0"/><end value="$END"/></time><processing><ignore-route-errors value="true"/></processing></configuration>
 CFG
-  step 12_simulazione_$d sumo -c "$W/run/$d/run.sumocfg" --no-step-log --duration-log.statistics --no-warnings --device.rerouting.probability "${REROUTING_PROB:-0.8}" --device.rerouting.period "${REROUTING_PERIOD:-300}"
+  step 12_simulazione_$d sumo -c "$W/run/$d/run.sumocfg" --no-step-log --duration-log.statistics --no-warnings --device.rerouting.probability "$RR_Q" --device.rerouting.period "$RR_P"
   grep -hE "Inserted:|Teleports:|^ Speed:|TimeLoss:" "$(ls -t "$W"/logs/*_12_simulazione_$d.log | head -1)" || true   # diagnosi rapida della congestione
   step 13_analisi_$d python3 "$S/analisi_oraria.py" "$W/nets/inner.net.xml" "$W/run/$d" "$W/out/$d" "$BUF" "$d" "$BB" "$ATTR"
 done

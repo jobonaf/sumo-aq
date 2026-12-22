@@ -1,0 +1,15 @@
+# Rete, simulazione e analisi.
+[geo]
+fuso_utm = 33                 # 33 = Friuli Venezia Giulia (emisfero nord)
+
+[rete]
+netconvert = ["--keep-edges.by-vclass", "passenger", "--remove-edges.isolated", "--geometry.remove", "--roundabouts.guess", "--junctions.join", "--tls.guess-signals", "--tls.discard-simple", "--no-turnarounds.tls", "--output.street-names", "--output.original-names", "--osm.elevation", "false", "--no-warnings"]
+tipi_rete_ampia = ["highway.motorway", "highway.motorway_link", "highway.trunk", "highway.trunk_link", "highway.primary", "highway.primary_link", "highway.secondary", "highway.secondary_link", "highway.tertiary", "highway.tertiary_link"]
+
+[simulazione]
+fine_s = 97200                # 24 h piu' il tempo per smaltire gli ultimi viaggi
+rerouting_quota = 0.8         # solo zona di dettaglio
+rerouting_periodo_s = 300
+
+[analisi]
+fascia_bordo_m = 300

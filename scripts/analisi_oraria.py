@@ -6,13 +6,16 @@ Scrive: emissioni_orarie_per_arco.csv (formato lungo), emissioni_giornaliere_per
 import sys, xml.etree.ElementTree as ET
 from pathlib import Path
 import numpy as np, pandas as pd, geopandas as gpd, sumolib
+sys.path.insert(0, str(Path(__file__).parent))
+import conf
 import matplotlib; matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from shapely.geometry import LineString, box
 from pyproj import Transformer
 
 NET, RUN, OUT = sys.argv[1], Path(sys.argv[2]), Path(sys.argv[3]); OUT.mkdir(parents=True, exist_ok=True)
-BUF = float(sys.argv[4]) if len(sys.argv) > 4 else 300.0
+BUF = float(sys.argv[4]) if len(sys.argv) > 4 else float(conf.get("simulazione", "analisi.fascia_bordo_m"))
+ZONE = conf.get("simulazione", "geo.fuso_utm"); EPSG = 32600 + ZONE
 TITLE = sys.argv[5] if len(sys.argv) > 5 else ""
 ATTR = sys.argv[7] if len(sys.argv) > 7 else ""                # es. "Dati stradali: (c) OpenStreetMap contributors, ODbL"
 DOMAIN = sys.argv[6] if len(sys.argv) > 6 else None            # W,S,E,N in gradi: dominio nominale (se omesso: estensione della rete)
@@ -21,11 +24,11 @@ COL = {"pc": "#4c78a8", "lcv": "#f2a93b", "hgv": "#c0392b"}
 
 net = sumolib.net.readNet(NET); ox, oy = net.getLocationOffset(); (x0, y0), (x1, y1) = net.getBBoxXY()
 if DOMAIN:
-    _t = Transformer.from_crs("EPSG:4326", "EPSG:32633", always_xy=True)
+    _t = Transformer.from_crs("EPSG:4326", f"EPSG:{EPSG}", always_xy=True)
     _w, _s, _e, _n = map(float, DOMAIN.split(","))
     (x0, y0), (x1, y1) = [(p[0] + ox, p[1] + oy) for p in (_t.transform(_w, _s), _t.transform(_e, _n))]
 core_net = box(x0 + BUF, y0 + BUF, x1 - BUF, y1 - BUF)
-tr = Transformer.from_crs("+proj=utm +zone=33 +ellps=WGS84 +units=m +no_defs", "EPSG:4326", always_xy=True)
+tr = Transformer.from_crs(f"EPSG:{EPSG}", "EPSG:4326", always_xy=True)
 info = {}
 for e in net.getEdges():
     if e.getFunction() != "": continue
@@ -47,7 +50,7 @@ for c in CATS:
         for e in iv.iter("edge"):
             k = (e.get("id"), h); a = tf.setdefault(k, [0.0, 0.0])
             a[0] += float(e.get("entered", 0)); a[1] += float(e.get("sampledSeconds", 0))
-    for k in set(em) | set(tf):
+    for k in sorted(set(em) | set(tf)):
         if k[0] not in info: continue
         n, s = tf.get(k, [0, 0]); v = em.get(k, [0, 0, 0])
         rows.append(dict(edge=k[0], hour=k[1], cat=c, NOx_g=v[0], PMx_g=v[1], CO2_g=v[2], entered=n, veh_s=s,
@@ -91,7 +94,7 @@ g[f"PMx_g_per_km_ora{peak}"] = g[f"PMx_g_ora{peak}"] / (g.length_m / 1000)
 gg = gpd.GeoDataFrame(g.reset_index(names="edge"), geometry=[tr_xy(info[e]["shape"]) for e in g.index], crs="EPSG:4326")
 gg.drop(columns="geometry").to_csv(OUT / "emissioni_giornaliere_per_arco.csv", index=False)
 gg.to_file(OUT / "emissioni_giornaliere_per_arco.gpkg", layer="archi", driver="GPKG")
-gm = gg.to_crs(32633); core_utm = box(x0 + BUF - ox, y0 + BUF - oy, x1 - BUF - ox, y1 - BUF - oy)
+gm = gg.to_crs(EPSG); core_utm = box(x0 + BUF - ox, y0 + BUF - oy, x1 - BUF - ox, y1 - BUF - oy)
 fig, axs = plt.subplots(1, 3, figsize=(20, 6.4))
 for a, (col, lab, cmap) in zip(axs, [(f"NOx_g_per_km_ora{peak}", f"NOx ora {peak}-{peak+1} [g/km di strada]", "YlOrRd"),
                                      (f"PMx_g_per_km_ora{peak}", f"PM ora {peak}-{peak+1} [g/km di strada]", "PuBu"),

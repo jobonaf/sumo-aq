@@ -1,0 +1,65 @@
+# Dai dati OSM ai pesi di produzione e attrazione dei viaggi. Ipotesi.
+copertura_usi_suolo = 0.35    # quota di un uso del suolo coperta da edifici
+piani_default = 2             # edificio senza altezza ne' piani
+altezza_piano_m = 3
+area_minima_m2 = 25
+edifici_esclusi = ["hut", "shed", "garage", "garages", "roof", "service", "carport", "cabin", "greenhouse", "kiosk", "ruins"]
+
+[pesi]                        # classe = [produzione auto, attrazione auto, attrazione merci] per m2
+res = [1.0, 0.10, 0.05]
+mix = [1.0, 0.30, 0.30]
+com = [0.15, 1.0, 1.0]
+ind = [0.0, 0.6, 1.5]
+pub = [0.0, 2.0, 0.10]
+none = [0.0, 0.2, 0.0]
+
+[piani_usi_suolo]
+res = 2
+com = 2
+ind = 1
+pub = 2
+
+[landuse]                     # tag landuse -> classe
+residential = "res"
+commercial = "com"
+retail = "com"
+industrial = "ind"
+education = "pub"
+institutional = "pub"
+civic = "pub"
+
+[amenity]
+school = "pub"
+university = "pub"
+college = "pub"
+hospital = "pub"
+kindergarten = "pub"
+townhall = "pub"
+library = "pub"
+theatre = "pub"
+marketplace = "com"
+cinema = "com"
+clinic = "pub"
+
+[building]
+apartments = "res"
+house = "res"
+detached = "res"
+semidetached_house = "res"
+terrace = "res"
+residential = "res"
+dormitory = "res"
+retail = "com"
+commercial = "com"
+supermarket = "com"
+office = "com"
+industrial = "ind"
+warehouse = "ind"
+school = "pub"
+university = "pub"
+hospital = "pub"
+civic = "pub"
+public = "pub"
+kindergarten = "pub"
+church = "none"
+chapel = "none"

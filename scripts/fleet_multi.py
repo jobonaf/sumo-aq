@@ -9,33 +9,16 @@ Uso:  python fleet_multi.py <cartella>             (scrive i tre file)
 Quote: stima provvisoria, da sostituire con dati ACI/ISPRA/regionali (vedi README)."""
 import re, sys
 from pathlib import Path
-import make_fleet
+import conf
 
-# -- auto: quote del parco FVG provvisorio (make_fleet.py)
-PC = [(f"pc_{k}", p, f"HBEFA4/PC_{k.split('_',1)[0]}_{k.split('_',1)[1]}", {}) for k, p in make_fleet.fleet.items()]
-PC.append(("pc_bev", make_fleet.ZERO, "HBEFA4/zero", {}))
-
-# -- veicoli commerciali leggeri (N1-III diesel; ipotesi: parco piu' vecchio di quello delle auto)
-LCV_EURO = {"Euro-3": 8, "Euro-4": 18, "Euro-5": 26, "Euro-6ab": 24, "Euro-6c": 2, "Euro-6d-temp": 11, "Euro-6d": 11}
-LCV_ATTR = dict(vClass="delivery", length="5.5", width="2.0", height="2.0", accel="2.0", decel="4.2", maxSpeed="40")
-LCV = [(f"lcv_{e}", p, f"HBEFA4/LCV_diesel_N1-III_{e}", LCV_ATTR) for e, p in LCV_EURO.items()]
-
-# -- pesanti: rigidi (RT) e articolati (TT/AT); ipotesi sul parco italiano (molti Euro V)
-HGV_TYPE = {   # classe HBEFA: (quota, parametri)
-    "RT_le7.5t":      (0.40, dict(length="7.0",  width="2.3", height="3.0", accel="1.4", decel="4.0", maxSpeed="25")),
-    "RT_gt7_5-12t":   (0.20, dict(length="8.5",  width="2.5", height="3.4", accel="1.2", decel="4.0", maxSpeed="25")),
-    "RT_gt14-20t":    (0.15, dict(length="10.5", width="2.5", height="3.8", accel="1.1", decel="3.8", maxSpeed="25")),
-    "TT_AT_gt28-34t": (0.25, dict(length="16.5", width="2.55", height="4.0", accel="1.0", decel="3.5", maxSpeed="25")),
-}
-HGV_EURO = {"Euro-III": 6, "Euro-IV_SCR": 8, "Euro-V_SCR": 28, "Euro-VI_A-C": 34, "Euro-VI_D-E": 24}
-HGV = []
-for t, (pt, attr) in HGV_TYPE.items():
-    for e, pe in HGV_EURO.items():
-        HGV.append((f"hgv_{t}_{e}", 100 * pt * pe / 100, f"HBEFA4/{t}_{e}", dict(vClass="truck", **attr)))
-
-CATS = {"pc": PC, "lcv": LCV, "hgv": HGV}
-ROUTING = {"pc": 'vClass="passenger"', "lcv": 'vClass="delivery" length="5.5"',
-           "hgv": 'vClass="truck" length="10" maxSpeed="25"'}
+_V = conf.toml("veicoli")
+CATS = {c: [] for c in conf.CATS}                    # categoria -> [(id, quota, classe di emissione, attributi)]
+for r in conf.table("flotta.csv"):
+    if r["categoria"] not in CATS or r["veicolo"] not in _V["veicolo"]:
+        sys.exit(f"flotta.csv: categoria o veicolo sconosciuto in {r}")
+    CATS[r["categoria"]].append((r["id"], float(r["quota"]), r["classe"], _V["veicolo"][r["veicolo"]]))
+if not all(CATS.values()): sys.exit("flotta.csv: ogni categoria (pc, lcv, hgv) deve avere almeno un veicolo")
+ROUTING = {c: " ".join(f'{k}="{v}"' for k, v in _V["routing"][c].items()) for c in conf.CATS}
 
 def dist_xml():
     out = []

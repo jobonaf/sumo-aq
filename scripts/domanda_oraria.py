@@ -10,17 +10,15 @@ import argparse, sys
 from pathlib import Path
 import numpy as np, sumolib
 sys.path.insert(0, str(Path(__file__).parent))
+import conf
 from runlog import RunLog
 from scenari import load_scenario
 from osm_features import projector, load_ways, building_features
 
-PROFILE = {
- "pc":  [0.7,.4,.3,.3,.5,1.2,3.5,7.5,8.5,6,5,5.2,6,6.2,5,5,6,8,8,5.5,3.5,2.5,1.7,1.2],
- "lcv": [.3,.3,.3,.3,.3,1,4,8,9,9,8,8,6,6,7,8,8,6,3,1.5,.8,.5,.4,.3],
- "hgv": [.8,.5,.5,.6,1.2,3,6,8.5,9,9,8.5,8,6,6.5,8,8,6.5,4,2.5,1.5,1.2,1,.9,.8]}
-CAT = {"pc": dict(n=16000, ext=0.20, beta=1200), "lcv": dict(n=1200, ext=0.30, beta=2000), "hgv": dict(n=560, ext=0.60, beta=3000)}
-def p_home_work(h): return 0.85 if 5 <= h < 10 else 0.5 if 10 <= h < 15 else 0.15 if 15 <= h < 20 else 0.5
-
+PROFILE, ANDATA = conf.profiles("base")
+CAT = {c: dict(n=conf.get("domanda", f"dettaglio.{c}.viaggi"), ext=conf.get("domanda", f"dettaglio.{c}.quota_bordo"),
+               beta=conf.get("domanda", f"dettaglio.{c}.distanza_m")) for c in conf.CATS}
+SNAP = conf.get("domanda", "aggancio.dettaglio")
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -29,9 +27,9 @@ def main():
     ap.add_argument("--ext", type=float, default=None, help="quota di viaggi con un estremo sul bordo (default: per categoria, 0.2/0.3/0.6)")
     ap.add_argument("--scale", type=float, default=1.0, help="moltiplicatore dei viaggi giornalieri")
     ap.add_argument("--scenario", default="", help="tipo di giorno definito in config/scenari.toml")
-    ap.add_argument("--scenarios-file", default="config/scenari.toml")
+    ap.add_argument("--scenarios-file", default=str(conf.DIR / "scenari.toml"))
     a = ap.parse_args()
-    with RunLog("domanda_oraria", params=vars(a), inputs=[a.objects, a.net]) as log:
+    with RunLog("domanda_oraria", params=vars(a), inputs=[a.objects, a.net, conf.DIR / "domanda.toml", conf.DIR / "profili_orari.csv", conf.DIR / "territorio.toml"]) as log:
         rng = np.random.default_rng(a.seed)
         factors, profiles, commute = load_scenario(a.scenario, a.scenarios_file, PROFILE)
         net = sumolib.net.readNet(a.net); proj = projector(net)
@@ -54,9 +52,9 @@ def main():
         fwd, bwd = reach(best, out), reach(best, inc)
         ids = [e.getID() for e in pas if e in best]; ix = {i: k for k, i in enumerate(ids)}
         def snap(x, y):
-            cand = [(d, e) for e, d in net.getNeighboringEdges(x, y, 100) if e.getID() in ix]
+            cand = [(d, e) for e, d in net.getNeighboringEdges(x, y, SNAP["raggio_edifici_m"]) if e.getID() in ix]
             if not cand: return None
-            slow = [c for c in cand if c[1].getSpeed() <= 14.0]
+            slow = [c for c in cand if c[1].getSpeed() <= SNAP["velocita_preferita_max_ms"]]
             return min(slow or cand, key=lambda c: c[0])[1].getID()
         Pe, Ae, He = (np.zeros(len(ids)) for _ in range(3)); lost = 0
         for (x, y), p, aa, h in zip(pts, P, A, H):
@@ -69,9 +67,10 @@ def main():
         D = np.hypot(xy[:, None, 0] - xy[None, :, 0], xy[:, None, 1] - xy[None, :, 1])
         def kernel(w, beta):
             M = w[None, :] * np.exp(-D / beta); np.fill_diagonal(M, 0); return M / M.sum(1, keepdims=True)
-        K = {("A", 1200): kernel(Ae, 1200), ("P", 1200): kernel(Pe, 1200), ("A", 2000): kernel(Ae, 2000), ("H", 3000): kernel(He, 3000)}
+        B = {c: CAT[c]["beta"] for c in CAT}
+        K = {key: kernel(w, key[1]) for key, w in ((("A", B["pc"]), Ae), (("P", B["pc"]), Pe), (("A", B["lcv"]), Ae), (("H", B["hgv"]), He))}
         (xmin, ymin), (xmax, ymax) = net.getBBoxXY()
-        near = lambda pos, m=80: min(pos[0] - xmin, xmax - pos[0], pos[1] - ymin, ymax - pos[1]) < m
+        near = lambda pos, m=SNAP["fascia_bordo_m"]: min(pos[0] - xmin, xmax - pos[0], pos[1] - ymin, ymax - pos[1]) < m
         ent = [e for e in pas if e in bwd and near(e.getFromNode().getCoord())]; ext = [e for e in pas if e in fwd and near(e.getToNode().getCoord())]
         we = np.array([e.getLaneNumber() * e.getSpeed() for e in ent]); wx = np.array([e.getLaneNumber() * e.getSpeed() for e in ext])
         log.info("archi %d (componente connessa); ingressi %d, uscite %d", len(ids), len(ent), len(ext))
@@ -84,9 +83,9 @@ def main():
                 for _ in range(nh):
                     t = h * 3600 + rng.uniform(0, 3600); ext_trip = rng.random() < e_share
                     if cat == "pc":
-                        hw = rng.random() < (p_home_work(h) if commute else 0.5); o_w, d_w, kk = (Pe, Ae, ("A", 1200)) if hw else (Ae, Pe, ("P", 1200))
-                    elif cat == "lcv": o_w, d_w, kk = Ae, Ae, ("A", 2000)
-                    else: o_w, d_w, kk = He, He, ("H", 3000)
+                        hw = rng.random() < (ANDATA[h] if commute else 0.5); o_w, d_w, kk = (Pe, Ae, ("A", B["pc"])) if hw else (Ae, Pe, ("P", B["pc"]))
+                    elif cat == "lcv": o_w, d_w, kk = Ae, Ae, ("A", B["lcv"])
+                    else: o_w, d_w, kk = He, He, ("H", B["hgv"])
                     if not ext_trip: o = choice(o_w); d = rng.choice(len(ids), p=K[kk][o]); trips.append((t, cat, ids[o], ids[d]))
                     elif rng.random() < .5 and ent: trips.append((t, cat, ent[choice(we)].getID(), ids[choice(d_w)]))
                     elif ext: trips.append((t, cat, ids[choice(o_w)], ext[choice(wx)].getID()))

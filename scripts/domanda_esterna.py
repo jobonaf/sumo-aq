@@ -11,26 +11,24 @@ import numpy as np, sumolib
 from shapely.geometry import LineString, Point, box
 from shapely.strtree import STRtree
 sys.path.insert(0, str(Path(__file__).parent))
+import conf
 from runlog import RunLog
 from scenari import load_scenario
 from osm_features import projector, load_ways, building_features, landuse_features
 
-PROFILE = {   # stessi profili orari di domanda_oraria.py (ipotesi)
- "pc":  [0.7,.4,.3,.3,.5,1.2,3.5,7.5,8.5,6,5,5.2,6,6.2,5,5,6,8,8,5.5,3.5,2.5,1.7,1.2],
- "lcv": [.3,.3,.3,.3,.3,1,4,8,9,9,8,8,6,6,7,8,8,6,3,1.5,.8,.5,.4,.3],
- "hgv": [.8,.5,.5,.6,1.2,3,6,8.5,9,9,8.5,8,6,6.5,8,8,6.5,4,2.5,1.5,1.2,1,.9,.8]}
-CAT = {"pc": dict(n=60000, ext=0.15, beta=4000), "lcv": dict(n=4500, ext=0.25, beta=6000), "hgv": dict(n=2500, ext=0.50, beta=9000)}
-def p_home_work(h): return 0.85 if 5 <= h < 10 else 0.5 if 10 <= h < 15 else 0.15 if 15 <= h < 20 else 0.5
-
+PROFILE, ANDATA = conf.profiles("base")
+CAT = {c: dict(n=conf.get("domanda", f"ampia.{c}.viaggi"), ext=conf.get("domanda", f"ampia.{c}.quota_bordo"),
+               beta=conf.get("domanda", f"ampia.{c}.distanza_m")) for c in conf.CATS}
+SNAP = conf.get("domanda", "aggancio.ampia")
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--landuse", required=True); ap.add_argument("--inner-objects", required=True); ap.add_argument("--net", required=True)
     ap.add_argument("--inner-bbox", required=True, help="W,S,E,N in gradi"); ap.add_argument("--out", required=True)
     ap.add_argument("--seed", type=int, default=42); ap.add_argument("--scale", type=float, default=1.0)
-    ap.add_argument("--scenario", default=""); ap.add_argument("--scenarios-file", default="config/scenari.toml")
+    ap.add_argument("--scenario", default=""); ap.add_argument("--scenarios-file", default=str(conf.DIR / "scenari.toml"))
     a = ap.parse_args()
-    with RunLog("domanda_esterna", params=vars(a), inputs=[a.landuse, a.inner_objects, a.net]) as log:
+    with RunLog("domanda_esterna", params=vars(a), inputs=[a.landuse, a.inner_objects, a.net, conf.DIR / "domanda.toml", conf.DIR / "profili_orari.csv", conf.DIR / "territorio.toml"]) as log:
         rng = np.random.default_rng(a.seed)
         factors, profiles, commute = load_scenario(a.scenario, a.scenarios_file, PROFILE)
         net = sumolib.net.readNet(a.net); proj = projector(net)
@@ -68,7 +66,7 @@ def main():
         tree = STRtree([LineString(net.getEdge(ids[k]).getShape()) for k in eligible])
         Pe, Ae, He = (np.zeros(len(ids)) for _ in range(3))
         for z, p in enumerate(pts):
-            cand = tree.query(Point(p), predicate="dwithin", distance=150 if inner[z] else 800)
+            cand = tree.query(Point(p), predicate="dwithin", distance=SNAP["raggio_edifici_m"] if inner[z] else SNAP["raggio_usi_suolo_m"])
             if len(cand) == 0: cand = [tree.nearest(Point(p))]
             ks = eligible[cand]
             Pe[ks] += P[z] / len(ks); Ae[ks] += A[z] / len(ks); He[ks] += H[z] / len(ks)
@@ -81,9 +79,10 @@ def main():
             M = w[None, :] * np.exp(-D / beta); np.fill_diagonal(M, 0)
             M[np.ix_(in_inner_edge, in_inner_edge)] = 0               # i viaggi interni al dominio annidato non si generano qui
             s = M.sum(1, keepdims=True); s[s == 0] = 1; return M / s
-        K = {("A", b): kernel(Ae, b) for b in (4000,)} | {("P", 4000): kernel(Pe, 4000), ("A", 6000): kernel(Ae, 6000), ("H", 9000): kernel(He, 9000)}
+        B = {c: CAT[c]["beta"] for c in CAT}
+        K = {key: kernel(w, key[1]) for key, w in ((("A", B["pc"]), Ae), (("P", B["pc"]), Pe), (("A", B["lcv"]), Ae), (("H", B["hgv"]), He))}
         (xmin, ymin), (xmax, ymax) = net.getBBoxXY()
-        near = lambda pos, m=120: min(pos[0] - xmin, xmax - pos[0], pos[1] - ymin, ymax - pos[1]) < m
+        near = lambda pos, m=SNAP["fascia_bordo_m"]: min(pos[0] - xmin, xmax - pos[0], pos[1] - ymin, ymax - pos[1]) < m
         ent = [e for e in pas if e in bwd and near(e.getFromNode().getCoord())]; ext = [e for e in pas if e in fwd and near(e.getToNode().getCoord())]
         we = np.array([e.getLaneNumber() * e.getSpeed() for e in ent]); wx = np.array([e.getLaneNumber() * e.getSpeed() for e in ext])
         log.info("ingressi %d, uscite %d sul bordo del dominio ampio", len(ent), len(ext))
@@ -95,9 +94,9 @@ def main():
                 for _ in range(nh):
                     t = h * 3600 + rng.uniform(0, 3600); ext_trip = rng.random() < c["ext"]
                     if cat == "pc":
-                        hw = rng.random() < (p_home_work(h) if commute else 0.5); o_w, d_w, kk = (Pe, Ae, ("A", 4000)) if hw else (Ae, Pe, ("P", 4000))
-                    elif cat == "lcv": o_w, d_w, kk = Ae, Ae, ("A", 6000)
-                    else: o_w, d_w, kk = He, He, ("H", 9000)
+                        hw = rng.random() < (ANDATA[h] if commute else 0.5); o_w, d_w, kk = (Pe, Ae, ("A", B["pc"])) if hw else (Ae, Pe, ("P", B["pc"]))
+                    elif cat == "lcv": o_w, d_w, kk = Ae, Ae, ("A", B["lcv"])
+                    else: o_w, d_w, kk = He, He, ("H", B["hgv"])
                     if not ext_trip:
                         o = choice(o_w); d = rng.choice(len(ids), p=K[kk][o]) if K[kk][o].sum() > 0 else choice(d_w); trips.append((t, cat, ids[o], ids[d]))
                     elif rng.random() < .5: trips.append((t, cat, ent[choice(we)].getID(), ids[choice(d_w)]))

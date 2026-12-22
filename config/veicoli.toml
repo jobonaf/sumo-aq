@@ -1,0 +1,63 @@
+# Parametri dinamici SUMO per veicolo (lunghezze in m, accelerazioni in m/s2, velocita' in m/s). Ipotesi.
+
+[veicolo.pc]
+vClass = "passenger"
+
+[veicolo.lcv]
+vClass = "delivery"
+length = "5.5"
+width = "2.0"
+height = "2.0"
+accel = "2.0"
+decel = "4.2"
+maxSpeed = "40"
+
+[veicolo."RT_le7.5t"]
+vClass = "truck"
+length = "7.0"
+width = "2.3"
+height = "3.0"
+accel = "1.4"
+decel = "4.0"
+maxSpeed = "25"
+
+[veicolo."RT_gt7_5-12t"]
+vClass = "truck"
+length = "8.5"
+width = "2.5"
+height = "3.4"
+accel = "1.2"
+decel = "4.0"
+maxSpeed = "25"
+
+[veicolo."RT_gt14-20t"]
+vClass = "truck"
+length = "10.5"
+width = "2.5"
+height = "3.8"
+accel = "1.1"
+decel = "3.8"
+maxSpeed = "25"
+
+[veicolo."TT_AT_gt28-34t"]
+vClass = "truck"
+length = "16.5"
+width = "2.55"
+height = "4.0"
+accel = "1.0"
+decel = "3.5"
+maxSpeed = "25"
+
+# tipi semplici usati solo per calcolare i percorsi
+
+[routing.pc]
+vClass = "passenger"
+
+[routing.lcv]
+vClass = "delivery"
+length = "5.5"
+
+[routing.hgv]
+vClass = "truck"
+length = "10"
+maxSpeed = "25"

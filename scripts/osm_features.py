@@ -7,21 +7,19 @@ from pyproj import Transformer
 from shapely.geometry import Polygon
 from shapely.strtree import STRtree
 
-# classi d'uso -> (produzione auto, attrazione auto, attrazione merci) per m2 di superficie utile
-W = {"res": (1.0, .10, .05), "mix": (1.0, .30, .30), "com": (.15, 1.0, 1.0), "ind": (0.0, .6, 1.5), "pub": (0.0, 2.0, .10), "none": (0, .2, 0)}
-LU = {"residential": "res", "commercial": "com", "retail": "com", "industrial": "ind", "education": "pub", "institutional": "pub", "civic": "pub"}
-AM = {"school": "pub", "university": "pub", "college": "pub", "hospital": "pub", "kindergarten": "pub", "townhall": "pub",
-      "library": "pub", "theatre": "pub", "marketplace": "com", "cinema": "com", "clinic": "pub"}
-SKIP = {"hut", "shed", "garage", "garages", "roof", "service", "carport", "cabin", "greenhouse", "kiosk", "ruins"}
-B2C = {"apartments": "res", "house": "res", "detached": "res", "semidetached_house": "res", "terrace": "res", "residential": "res",
-       "dormitory": "res", "retail": "com", "commercial": "com", "supermarket": "com", "office": "com", "industrial": "ind",
-       "warehouse": "ind", "school": "pub", "university": "pub", "hospital": "pub", "civic": "pub", "public": "pub",
-       "kindergarten": "pub", "church": "none", "chapel": "none"}
-LEVELS_LU = {"res": 2, "com": 2, "ind": 1, "pub": 2}      # piani assunti per un uso del suolo senza edifici
+import conf
+
+_T = conf.toml("territorio")
+W = {k: tuple(v) for k, v in _T["pesi"].items()}       # classe -> (produzione auto, attrazione auto, attrazione merci)
+LU, AM, B2C = _T["landuse"], _T["amenity"], _T["building"]
+SKIP = set(_T["edifici_esclusi"])
+LEVELS_LU = _T["piani_usi_suolo"]
+COVER, LEVELS_DEF, FLOOR_M, AREA_MIN = (_T[k] for k in ("copertura_usi_suolo", "piani_default", "altezza_piano_m", "area_minima_m2"))
 
 
-def projector(net, utm_zone=33):
-    """lon/lat -> coordinate della rete SUMO (UTM + offset). utm_zone=33 vale per il FVG."""
+def projector(net, utm_zone=None):
+    """lon/lat -> coordinate della rete SUMO (UTM + offset). Fuso da config/simulazione.toml."""
+    utm_zone = utm_zone or conf.get("simulazione", "geo.fuso_utm")
     ox, oy = net.getLocationOffset()
     tr = Transformer.from_crs("EPSG:4326", f"EPSG:{32600 + utm_zone}", always_xy=True)
     def f(lon, lat):
@@ -75,12 +73,12 @@ def building_features(els, proj):
         t = w.get("tags", {})
         if "building" not in t or t["building"] in SKIP: continue
         p = _poly(w, proj)
-        if p is None or not p.is_valid or p.area < 25: continue
+        if p is None or not p.is_valid or p.area < AREA_MIN: continue
         c = B2C.get(t["building"]) or AM.get(t.get("amenity")) or ("com" if ("shop" in t or "office" in t) else None)
         if c is None: c = {"res": "res", "com": "com", "ind": "ind", "pub": "pub"}.get(zone_of(p.centroid), "mix")
         try: h = float(str(t.get("height", "0")).split()[0])
         except (ValueError, IndexError): h = 0
-        lv = float(t["building:levels"]) if "building:levels" in t else (max(1, round(h / 3)) if h else 2)
+        lv = float(t["building:levels"]) if "building:levels" in t else (max(1, round(h / FLOOR_M)) if h else LEVELS_DEF)
         fa = p.area * lv; wp, wa, wh = W[c]
         pts.append((p.centroid.x, p.centroid.y)); P.append(fa * wp); A.append(fa * wa); H.append(fa * wh)
     return np.array(pts).reshape(-1, 2), np.array(P), np.array(A), np.array(H)
@@ -92,8 +90,8 @@ def landuse_features(els, proj, exclude=None):
     for p, c in landuse_polygons(els, proj):
         if exclude is not None and p.intersects(exclude):      # il dominio annidato e' gia' descritto dagli edifici: non contarlo due volte
             p = p.difference(exclude)
-            if p.is_empty or p.area < 25: continue
-        fa = p.area * LEVELS_LU.get(c, 1) * 0.35          # 0.35 = quota media di superficie coperta da edifici (ipotesi)
+            if p.is_empty or p.area < AREA_MIN: continue
+        fa = p.area * LEVELS_LU.get(c, 1) * COVER
         wp, wa, wh = W[c]
         pts.append((p.representative_point().x, p.representative_point().y)); P.append(fa * wp); A.append(fa * wa); H.append(fa * wh)
     return np.array(pts).reshape(-1, 2), np.array(P), np.array(A), np.array(H)

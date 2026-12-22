@@ -61,7 +61,7 @@ Statistiche e mappe escludono una fascia di 300 m dal bordo (la colonna `in_core
 | `register_extraction.py` | registra un'estrazione e controlla che sia completa |
 | `domanda_esterna.py` | genera i viaggi della zona grande (da usi del suolo) |
 | `domanda_oraria.py` | genera i viaggi della zona di dettaglio (da edifici), 24 ore |
-| `fleet_multi.py`, `make_fleet.py` | definiscono il parco veicolare: auto, commerciali leggeri, pesanti |
+| `fleet_multi.py` | costruisce il parco veicolare da `config/flotta.csv` |
 | `analisi_oraria.py` | dalle simulazioni ricava emissioni per strada e ora, grafici e mappe |
 | `make_synthetic_region.py` | crea la regione fittizia per la prova |
 | `osm_features.py`, `runlog.py` | funzioni di supporto: lettura dei dati OSM e log di ogni esecuzione |
@@ -74,8 +74,11 @@ della zona grande sulla piccola e simulano. Come si incastrano: `docs/domini_inn
 | Vuoi cambiare | Dove |
 |---|---|
 | le due zone | `config/domains.toml` |
-| viaggi al giorno, orari di punta, quota di traffico col bordo | `CAT` e `PROFILE` in `domanda_oraria.py` e `domanda_esterna.py` |
-| parco veicolare (carburante, classe Euro) | `make_fleet.py` (auto), `fleet_multi.py` (commerciali, pesanti) |
+| viaggi al giorno, quota di bordo, distanze | `config/domanda.toml` |
+| orari di punta e direzione dei viaggi | `config/profili_orari.csv` |
+| parco veicolare | `config/flotta.csv` (quote) e `config/veicoli.toml` (parametri dei veicoli) |
+| pesi per uso del suolo ed edifici | `config/territorio.toml` |
+| rete, rerouting, fascia di bordo, fuso UTM | `config/simulazione.toml` |
 | fascia di bordo esclusa | quarto argomento di `run_nested.sh`, in metri |
 | quantita' di traffico, senza toccare il codice | `SCALE_OUTER=0.5 SCALE_INNER=0.5` davanti a `run_nested.sh` |
 | tipo di giorno (estate, sabato, festivo) | `SCENARIO=...` e `config/scenari.toml`; vedi `docs/calibrazione.md` |
@@ -103,7 +106,7 @@ zona sola. Da provare: la corsa a due zone su dati reali, l'installazione con co
   e' solo instradata, senza code.
 - Il PM include scarico e non-scarico e SUMO non li separa; alcune classi di emissione hanno errori di fitting alti (vedi documentazione SUMO).
 - I semafori ci sono solo se i dati OSM includono i tag dei nodi (le query del repo li includono).
-- Il fuso UTM 33 (Friuli) e' fissato nel codice: fuori zona va cambiato in `osm_features.py` e `analisi_oraria.py`.
+- Il fuso UTM e' in `config/simulazione.toml` (33 = Friuli); `make_synthetic_region.py` genera sempre dati nel fuso 33.
 - I dati della prova sono fittizi: una griglia generata a caso, senza relazione con luoghi reali, e i suoi numeri non sono stime di emissioni.
 
 **Tracciabilita'.** Ogni script scrive in `logs/` comando, parametri, versioni, commit e checksum; le estrazioni a mano finiscono in
