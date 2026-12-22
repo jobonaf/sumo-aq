@@ -15,6 +15,7 @@ import conf
 from runlog import RunLog
 from scenari import load_scenario
 from osm_features import projector, load_ways, building_features, landuse_features
+from diagnostica_territorio import write as write_diagnostic
 
 PROFILE, ANDATA = conf.profiles("base")
 CAT = {c: dict(n=conf.get("domanda", f"ampia.{c}.viaggi"), ext=conf.get("domanda", f"ampia.{c}.quota_bordo"),
@@ -35,8 +36,8 @@ def main():
         W_, S_, E_, N_ = map(float, a.inner_bbox.split(","))
         (ix0, iy0), (ix1, iy1) = proj(W_, S_), proj(E_, N_)
         # --- zone: usi del suolo esterni + edifici del dominio annidato
-        zp, ZP, ZA, ZH = landuse_features(load_ways(a.landuse), proj, exclude=box(ix0, iy0, ix1, iy1))
-        bp, BP, BA, BH = building_features(load_ways(a.inner_objects), proj)
+        zp, ZP, ZA, ZH, zc = landuse_features(load_ways(a.landuse), proj, exclude=box(ix0, iy0, ix1, iy1), with_classes=True)
+        bp, BP, BA, BH, bc = building_features(load_ways(a.inner_objects), proj, with_classes=True)
         pts = np.vstack([zp, bp]); P = np.concatenate([ZP, BP]); A = np.concatenate([ZA, BA]); H = np.concatenate([ZH, BH])
         inner = np.r_[np.zeros(len(zp), bool), np.ones(len(bp), bool)]
         log.info("zone esterne %d, edifici interni %d; P tot %.0f k m2, A tot %.0f k m2", len(zp), len(bp), P.sum() / 1e3, A.sum() / 1e3)
@@ -64,12 +65,16 @@ def main():
             return not (t.startswith(("motorway", "trunk")) or t.endswith("_link"))
         eligible = np.array([k for k, i in enumerate(ids) if ordinary(i)])
         tree = STRtree([LineString(net.getEdge(ids[k]).getShape()) for k in eligible])
-        Pe, Ae, He = (np.zeros(len(ids)) for _ in range(3))
+        Pe, Ae, He = (np.zeros(len(ids)) for _ in range(3)); diagnostics = []
         for z, p in enumerate(pts):
             cand = tree.query(Point(p), predicate="dwithin", distance=SNAP["raggio_edifici_m"] if inner[z] else SNAP["raggio_usi_suolo_m"])
             if len(cand) == 0: cand = [tree.nearest(Point(p))]
             ks = eligible[cand]
             Pe[ks] += P[z] / len(ks); Ae[ks] += A[z] / len(ks); He[ks] += H[z] / len(ks)
+            dists = [tree.geometries[int(i)].distance(Point(p)) for i in cand]
+            diagnostics.append((True, min(dists), ids[int(ks[0])]))
+        dest = Path(a.out).parent.parent / "diagnostica/ampia_territorio.csv"
+        write_diagnostic(dest, pts, P, A, H, zc + bc, diagnostics); log.output(dest)
         log.info("archi su cui si agganciano le zone: %d di %d", int((Pe + Ae + He > 0).sum()), len(ids))
         eps = lambda v: v + 1e-3 * max(v.mean(), 1e-9); Pe, Ae, He = eps(Pe), eps(Ae), eps(He)
         in_inner_edge = (xy[:, 0] >= ix0) & (xy[:, 0] <= ix1) & (xy[:, 1] >= iy0) & (xy[:, 1] <= iy1)

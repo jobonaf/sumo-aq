@@ -61,14 +61,14 @@ def landuse_polygons(els, proj):
     return out
 
 
-def building_features(els, proj):
+def building_features(els, proj, with_classes=False):
     """Per ogni edificio utile: centroide (coordinate rete), produzione, attrazione auto, attrazione merci (m2 di superficie utile x peso)."""
     zones = landuse_polygons(els, proj); zt = STRtree([z[0] for z in zones]) if zones else None
     def zone_of(pt):
         if zt is None: return None
         for i in zt.query(pt):
             if zones[i][0].contains(pt): return zones[i][1]
-    pts, P, A, H = [], [], [], []
+    pts, P, A, H, classes = [], [], [], [], []
     for w in els:
         t = w.get("tags", {})
         if "building" not in t or t["building"] in SKIP: continue
@@ -80,18 +80,20 @@ def building_features(els, proj):
         except (ValueError, IndexError): h = 0
         lv = float(t["building:levels"]) if "building:levels" in t else (max(1, round(h / FLOOR_M)) if h else LEVELS_DEF)
         fa = p.area * lv; wp, wa, wh = W[c]
-        pts.append((p.centroid.x, p.centroid.y)); P.append(fa * wp); A.append(fa * wa); H.append(fa * wh)
-    return np.array(pts).reshape(-1, 2), np.array(P), np.array(A), np.array(H)
+        pts.append((p.centroid.x, p.centroid.y)); P.append(fa * wp); A.append(fa * wa); H.append(fa * wh); classes.append(c)
+    result = (np.array(pts).reshape(-1, 2), np.array(P), np.array(A), np.array(H))
+    return result + (classes,) if with_classes else result
 
 
-def landuse_features(els, proj, exclude=None):
+def landuse_features(els, proj, exclude=None, with_classes=False):
     """Come building_features ma per poligoni di uso del suolo (dominio ampio, senza edifici)."""
-    pts, P, A, H = [], [], [], []
+    pts, P, A, H, classes = [], [], [], [], []
     for p, c in landuse_polygons(els, proj):
         if exclude is not None and p.intersects(exclude):      # il dominio annidato e' gia' descritto dagli edifici: non contarlo due volte
             p = p.difference(exclude)
             if p.is_empty or p.area < AREA_MIN: continue
         fa = p.area * LEVELS_LU.get(c, 1) * COVER
         wp, wa, wh = W[c]
-        pts.append((p.representative_point().x, p.representative_point().y)); P.append(fa * wp); A.append(fa * wa); H.append(fa * wh)
-    return np.array(pts).reshape(-1, 2), np.array(P), np.array(A), np.array(H)
+        pts.append((p.representative_point().x, p.representative_point().y)); P.append(fa * wp); A.append(fa * wa); H.append(fa * wh); classes.append(c)
+    result = (np.array(pts).reshape(-1, 2), np.array(P), np.array(A), np.array(H))
+    return result + (classes,) if with_classes else result

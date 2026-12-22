@@ -72,8 +72,13 @@ for d in "${DIRS[@]}"; do
 <configuration><input><net-file value="../../nets/inner.net.xml"/><route-files value="$R"/><additional-files value="outputs.add.xml"/></input>
 <time><begin value="0"/><end value="$END"/></time><processing><ignore-route-errors value="true"/></processing></configuration>
 CFG
-  step 12_simulazione_$d sumo -c "$W/run/$d/run.sumocfg" --no-step-log --duration-log.statistics --no-warnings --device.rerouting.probability "$RR_Q" --device.rerouting.period "$RR_P"
+  EXTRA_SUMO=()
+  if [ "${DIAGNOSTICA:-0}" = 1 ]; then EXTRA_SUMO=(--tripinfo-output "$W/run/$d/tripinfo.xml" --tripinfo-output.write-unfinished false); fi
+  step 12_simulazione_$d sumo "${EXTRA_SUMO[@]}" -c "$W/run/$d/run.sumocfg" --no-step-log --duration-log.statistics --no-warnings --device.rerouting.probability "$RR_Q" --device.rerouting.period "$RR_P"
   grep -hE "Inserted:|Teleports:|^ Speed:|TimeLoss:" "$(ls -t "$W"/logs/*_12_simulazione_$d.log | head -1)" || true   # diagnosi rapida della congestione
   step 13_analisi_$d python3 "$S/analisi_oraria.py" "$W/nets/inner.net.xml" "$W/run/$d" "$W/out/$d" "$BUF" "$d" "$BB" "$ATTR"
 done
+if [ "${PLOT_DESCRITTIVI:-0}" = 1 ]; then
+  step 14_plot_descrittivi python3 "$S/plot_descrittivi.py" --work "$W" --osm "$OSM"
+fi
 echo "fatto: risultati in $W/out/ ; log in $W/logs/ e logs/"

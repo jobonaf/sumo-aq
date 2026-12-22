@@ -14,6 +14,7 @@ import conf
 from runlog import RunLog
 from scenari import load_scenario
 from osm_features import projector, load_ways, building_features
+from diagnostica_territorio import write as write_diagnostic
 
 PROFILE, ANDATA = conf.profiles("base")
 CAT = {c: dict(n=conf.get("domanda", f"dettaglio.{c}.viaggi"), ext=conf.get("domanda", f"dettaglio.{c}.quota_bordo"),
@@ -33,7 +34,7 @@ def main():
         rng = np.random.default_rng(a.seed)
         factors, profiles, commute = load_scenario(a.scenario, a.scenarios_file, PROFILE)
         net = sumolib.net.readNet(a.net); proj = projector(net)
-        pts, P, A, H = building_features(load_ways(a.objects), proj)
+        pts, P, A, H, classes = building_features(load_ways(a.objects), proj, with_classes=True)
         log.info("edifici usati: %d", len(pts))
         def reach(starts, nxt):
             seen, st = set(starts), list(starts)
@@ -55,12 +56,19 @@ def main():
             cand = [(d, e) for e, d in net.getNeighboringEdges(x, y, SNAP["raggio_edifici_m"]) if e.getID() in ix]
             if not cand: return None
             slow = [c for c in cand if c[1].getSpeed() <= SNAP["velocita_preferita_max_ms"]]
-            return min(slow or cand, key=lambda c: c[0])[1].getID()
-        Pe, Ae, He = (np.zeros(len(ids)) for _ in range(3)); lost = 0
+            return min(slow or cand, key=lambda c: c[0])
+        Pe, Ae, He = (np.zeros(len(ids)) for _ in range(3)); lost = 0; diagnostics = []
         for (x, y), p, aa, h in zip(pts, P, A, H):
             e = snap(x, y)
-            if e: Pe[ix[e]] += p; Ae[ix[e]] += aa; He[ix[e]] += h
-            else: lost += 1
+            if e:
+                dist, edge = e; eid = edge.getID()
+                Pe[ix[eid]] += p; Ae[ix[eid]] += aa; He[ix[eid]] += h
+                diagnostics.append((True, dist, eid))
+            else:
+                lost += 1; diagnostics.append((False, None, None))
+        if a.out.endswith("trips_local.xml"):
+            dest = Path(a.out).parents[2] / "diagnostica/dettaglio_territorio.csv"
+            write_diagnostic(dest, pts, P, A, H, classes, diagnostics); log.output(dest)
         if lost: log.warn("%d edifici senza strada carrabile entro 100 m (ignorati)", lost)
         eps = lambda v: v + 1e-3 * max(v.mean(), 1e-9); Pe, Ae, He = eps(Pe), eps(Ae), eps(He)
         xy = np.array([np.mean(net.getEdge(i).getShape(), axis=0) for i in ids])
