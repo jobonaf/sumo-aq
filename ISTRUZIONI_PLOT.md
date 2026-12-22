@@ -27,6 +27,12 @@ python scripts/plot_descrittivi.py --work work/mia_corsa --osm data/osm
 - `work/mia_corsa/run/{nested,isolated}/tripinfo.xml`: solo con `DIAGNOSTICA=1`.
 - `work/mia_corsa/out/descrizione/`: PNG, SVG e tabelle dei plot.
 
+## Flotta (plot_flotta.py)
+
+- `07_flotta_composizione` e `07_flotta_norme`: quote configurate in `flotta.csv` per norma Euro, alimentazione o tipo di pesante, entro ogni categoria (non è il campione estratto nella simulazione).
+- `08_flotta_parametri`: parametri dei veicoli come li vede SUMO, inclusi i predefiniti non scritti in `veicoli.toml`.
+- `09_flotta_fattori`: NOx, PM e CO₂ per veicolo-km nel nucleo della corsa annidata; dipendono da flotta e condizioni di traffico.
+
 ## Interpretazione e limiti
 
 - P, A, H sono **potenziali territoriali ponderati**, non viaggi osservati o assegnati.
