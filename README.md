@@ -77,6 +77,8 @@ della zona grande sulla piccola e simulano. Come si incastrano: `docs/domini_inn
 | viaggi al giorno, orari di punta, quota di traffico col bordo | `CAT` e `PROFILE` in `domanda_oraria.py` e `domanda_esterna.py` |
 | parco veicolare (carburante, classe Euro) | `make_fleet.py` (auto), `fleet_multi.py` (commerciali, pesanti) |
 | fascia di bordo esclusa | quarto argomento di `run_nested.sh`, in metri |
+| quantita' di traffico, senza toccare il codice | `SCALE_OUTER=0.5 SCALE_INNER=0.5` davanti a `run_nested.sh` |
+| tipo di giorno (estate, sabato, festivo) | `SCENARIO=...` e `config/scenari.toml`; vedi `docs/calibrazione.md` |
 
 ## Struttura
 

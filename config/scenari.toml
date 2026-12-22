@@ -1,0 +1,26 @@
+# Tipi di giorno. Uso: SCENARIO=feriale_scolastico bash scripts/run_nested.sh ...
+# fattore_pc/lcv/hgv moltiplicano i viaggi giornalieri base (CAT in domanda_*.py). Opzionali: profilo_pc/lcv/hgv (24 valori orari)
+# e casa_lavoro = false (nessuna direzione prevalente mattina/sera).
+# I fattori diversi dal giorno base NON sono preimpostati: vanno ricavati da conteggi continui. Togli il commento e compila.
+
+[feriale_scolastico]      # giorno base
+fattore_pc = 1.0
+fattore_lcv = 1.0
+fattore_hgv = 1.0
+
+[feriale_estivo]
+# fattore_pc =
+# fattore_lcv =
+# fattore_hgv =
+
+[sabato]
+# fattore_pc =
+# fattore_lcv =
+# fattore_hgv =
+casa_lavoro = false
+
+[festivo]
+# fattore_pc =
+# fattore_lcv =
+# fattore_hgv =
+casa_lavoro = false

@@ -86,11 +86,14 @@ def building_features(els, proj):
     return np.array(pts).reshape(-1, 2), np.array(P), np.array(A), np.array(H)
 
 
-def landuse_features(els, proj):
+def landuse_features(els, proj, exclude=None):
     """Come building_features ma per poligoni di uso del suolo (dominio ampio, senza edifici)."""
     pts, P, A, H = [], [], [], []
     for p, c in landuse_polygons(els, proj):
+        if exclude is not None and p.intersects(exclude):      # il dominio annidato e' gia' descritto dagli edifici: non contarlo due volte
+            p = p.difference(exclude)
+            if p.is_empty or p.area < 25: continue
         fa = p.area * LEVELS_LU.get(c, 1) * 0.35          # 0.35 = quota media di superficie coperta da edifici (ipotesi)
         wp, wa, wh = W[c]
-        pts.append((p.centroid.x, p.centroid.y)); P.append(fa * wp); A.append(fa * wa); H.append(fa * wh)
+        pts.append((p.representative_point().x, p.representative_point().y)); P.append(fa * wp); A.append(fa * wa); H.append(fa * wh)
     return np.array(pts).reshape(-1, 2), np.array(P), np.array(A), np.array(H)

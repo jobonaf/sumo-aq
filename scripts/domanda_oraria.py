@@ -11,6 +11,7 @@ from pathlib import Path
 import numpy as np, sumolib
 sys.path.insert(0, str(Path(__file__).parent))
 from runlog import RunLog
+from scenari import load_scenario
 from osm_features import projector, load_ways, building_features
 
 PROFILE = {
@@ -27,9 +28,12 @@ def main():
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--ext", type=float, default=None, help="quota di viaggi con un estremo sul bordo (default: per categoria, 0.2/0.3/0.6)")
     ap.add_argument("--scale", type=float, default=1.0, help="moltiplicatore dei viaggi giornalieri")
+    ap.add_argument("--scenario", default="", help="tipo di giorno definito in config/scenari.toml")
+    ap.add_argument("--scenarios-file", default="config/scenari.toml")
     a = ap.parse_args()
     with RunLog("domanda_oraria", params=vars(a), inputs=[a.objects, a.net]) as log:
         rng = np.random.default_rng(a.seed)
+        factors, profiles, commute = load_scenario(a.scenario, a.scenarios_file, PROFILE)
         net = sumolib.net.readNet(a.net); proj = projector(net)
         pts, P, A, H = building_features(load_ways(a.objects), proj)
         log.info("edifici usati: %d", len(pts))
@@ -75,12 +79,12 @@ def main():
         trips = []
         for cat, c in CAT.items():
             e_share = c["ext"] if a.ext is None else a.ext
-            hourly = rng.multinomial(int(c["n"] * a.scale), np.array(PROFILE[cat]) / sum(PROFILE[cat]))
+            hourly = rng.multinomial(int(c["n"] * a.scale * factors[cat]), np.array(profiles[cat]) / sum(profiles[cat]))
             for h, nh in enumerate(hourly):
                 for _ in range(nh):
                     t = h * 3600 + rng.uniform(0, 3600); ext_trip = rng.random() < e_share
                     if cat == "pc":
-                        hw = rng.random() < p_home_work(h); o_w, d_w, kk = (Pe, Ae, ("A", 1200)) if hw else (Ae, Pe, ("P", 1200))
+                        hw = rng.random() < (p_home_work(h) if commute else 0.5); o_w, d_w, kk = (Pe, Ae, ("A", 1200)) if hw else (Ae, Pe, ("P", 1200))
                     elif cat == "lcv": o_w, d_w, kk = Ae, Ae, ("A", 2000)
                     else: o_w, d_w, kk = He, He, ("H", 3000)
                     if not ext_trip: o = choice(o_w); d = rng.choice(len(ids), p=K[kk][o]); trips.append((t, cat, ids[o], ids[d]))

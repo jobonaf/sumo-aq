@@ -8,8 +8,11 @@ Uso: python scripts/domanda_esterna.py --landuse outer_landuse.osm --inner-objec
 import argparse, sys
 from pathlib import Path
 import numpy as np, sumolib
+from shapely.geometry import LineString, Point, box
+from shapely.strtree import STRtree
 sys.path.insert(0, str(Path(__file__).parent))
 from runlog import RunLog
+from scenari import load_scenario
 from osm_features import projector, load_ways, building_features, landuse_features
 
 PROFILE = {   # stessi profili orari di domanda_oraria.py (ipotesi)
@@ -25,14 +28,16 @@ def main():
     ap.add_argument("--landuse", required=True); ap.add_argument("--inner-objects", required=True); ap.add_argument("--net", required=True)
     ap.add_argument("--inner-bbox", required=True, help="W,S,E,N in gradi"); ap.add_argument("--out", required=True)
     ap.add_argument("--seed", type=int, default=42); ap.add_argument("--scale", type=float, default=1.0)
+    ap.add_argument("--scenario", default=""); ap.add_argument("--scenarios-file", default="config/scenari.toml")
     a = ap.parse_args()
     with RunLog("domanda_esterna", params=vars(a), inputs=[a.landuse, a.inner_objects, a.net]) as log:
         rng = np.random.default_rng(a.seed)
+        factors, profiles, commute = load_scenario(a.scenario, a.scenarios_file, PROFILE)
         net = sumolib.net.readNet(a.net); proj = projector(net)
         W_, S_, E_, N_ = map(float, a.inner_bbox.split(","))
         (ix0, iy0), (ix1, iy1) = proj(W_, S_), proj(E_, N_)
         # --- zone: usi del suolo esterni + edifici del dominio annidato
-        zp, ZP, ZA, ZH = landuse_features(load_ways(a.landuse), proj)
+        zp, ZP, ZA, ZH = landuse_features(load_ways(a.landuse), proj, exclude=box(ix0, iy0, ix1, iy1))
         bp, BP, BA, BH = building_features(load_ways(a.inner_objects), proj)
         pts = np.vstack([zp, bp]); P = np.concatenate([ZP, BP]); A = np.concatenate([ZA, BA]); H = np.concatenate([ZH, BH])
         inner = np.r_[np.zeros(len(zp), bool), np.ones(len(bp), bool)]
@@ -55,10 +60,19 @@ def main():
         fwd, bwd = reach(best, out_), reach(best, inc_)
         ids = [e.getID() for e in pas if e in best]; ix = {i: k for k, i in enumerate(ids)}
         xy = np.array([np.mean(net.getEdge(i).getShape(), axis=0) for i in ids])
-        # peso per zona sull'arco piu' vicino (preferendo strade <= 70 km/h per non partire dalle arterie piu' veloci)
-        tree_idx = np.arange(len(ids))
-        zone_edge = np.array([int(np.argmin(np.hypot(*(xy - p).T))) for p in pts])
-        Pe, Ae, He = (np.bincount(zone_edge, weights=w, minlength=len(ids)) for w in (P, A, H))
+        # ogni zona si distribuisce su tutti gli archi ordinari entro un raggio (no autostrade, superstrade e raccordi)
+        def ordinary(i):
+            t = (net.getEdge(i).getType() or "").split(".")[-1]
+            return not (t.startswith(("motorway", "trunk")) or t.endswith("_link"))
+        eligible = np.array([k for k, i in enumerate(ids) if ordinary(i)])
+        tree = STRtree([LineString(net.getEdge(ids[k]).getShape()) for k in eligible])
+        Pe, Ae, He = (np.zeros(len(ids)) for _ in range(3))
+        for z, p in enumerate(pts):
+            cand = tree.query(Point(p), predicate="dwithin", distance=150 if inner[z] else 800)
+            if len(cand) == 0: cand = [tree.nearest(Point(p))]
+            ks = eligible[cand]
+            Pe[ks] += P[z] / len(ks); Ae[ks] += A[z] / len(ks); He[ks] += H[z] / len(ks)
+        log.info("archi su cui si agganciano le zone: %d di %d", int((Pe + Ae + He > 0).sum()), len(ids))
         eps = lambda v: v + 1e-3 * max(v.mean(), 1e-9); Pe, Ae, He = eps(Pe), eps(Ae), eps(He)
         in_inner_edge = (xy[:, 0] >= ix0) & (xy[:, 0] <= ix1) & (xy[:, 1] >= iy0) & (xy[:, 1] <= iy1)
         log.info("archi arteria %d (componente connessa), di cui dentro il dominio annidato %d", len(ids), int(in_inner_edge.sum()))
@@ -76,12 +90,12 @@ def main():
         choice = lambda w: rng.choice(len(w), p=w / w.sum())
         trips = []
         for cat, c in CAT.items():
-            hourly = rng.multinomial(int(c["n"] * a.scale), np.array(PROFILE[cat]) / sum(PROFILE[cat]))
+            hourly = rng.multinomial(int(c["n"] * a.scale * factors[cat]), np.array(profiles[cat]) / sum(profiles[cat]))
             for h, nh in enumerate(hourly):
                 for _ in range(nh):
                     t = h * 3600 + rng.uniform(0, 3600); ext_trip = rng.random() < c["ext"]
                     if cat == "pc":
-                        hw = rng.random() < p_home_work(h); o_w, d_w, kk = (Pe, Ae, ("A", 4000)) if hw else (Ae, Pe, ("P", 4000))
+                        hw = rng.random() < (p_home_work(h) if commute else 0.5); o_w, d_w, kk = (Pe, Ae, ("A", 4000)) if hw else (Ae, Pe, ("P", 4000))
                     elif cat == "lcv": o_w, d_w, kk = Ae, Ae, ("A", 6000)
                     else: o_w, d_w, kk = He, He, ("H", 9000)
                     if not ext_trip:
